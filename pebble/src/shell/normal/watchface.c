@@ -21,6 +21,20 @@
 #include <pebble/services/notifications/do_not_disturb.h>
 #include <pebble/shell/normal/watchface.h>
 
+#ifdef CONFIG_LIFE_HARNESS
+#include "home.h"
+
+#include <pebble/apps/watch/life_harness_face.h>
+#include <pebble/shell/normal/life_harness.h>
+
+static ButtonId s_voice_candidate = NUM_BUTTONS;
+
+static bool prv_use_voice_key(ButtonId button) {
+  return (button == BUTTON_ID_UP || button == BUTTON_ID_DOWN) && life_harness_shortcuts_enabled() &&
+         !quick_launch_is_enabled(button);
+}
+#endif
+
 #define QUICK_LAUNCH_HOLD_MS (400)
 // Button events are remapped at the driver level when the display is rotated
 // (left-hand mode), so these masks are correct in either orientation.
@@ -206,6 +220,16 @@ static void prv_quick_launch_handler(ClickRecognizerRef recognizer, void *data) 
 
   AppInstallId app_id =
       quick_launch_is_enabled(button) ? quick_launch_get_app(button) : INSTALL_ID_INVALID;
+#ifdef CONFIG_LIFE_HARNESS
+  if (prv_use_voice_key(button)) {
+    if (s_voice_candidate != button || s_buttons_pressed != PBL_BIT(button) ||
+        prv_should_ignore_button_click()) {
+      return;
+    }
+    s_voice_candidate = NUM_BUTTONS;
+    app_id = life_harness_verified_voice_app();
+  }
+#endif
   if (app_id == INSTALL_ID_INVALID) {
     app_id = app_install_get_id_for_uuid(&quick_launch_setup_get_app_info()->uuid);
   }
@@ -250,6 +274,13 @@ static void prv_dismiss_timeline_peek(ClickRecognizerRef recognizer, void *data)
   if (prv_is_any_combo_active()) {
     return;
   }
+#ifdef CONFIG_LIFE_HARNESS
+  TimelineItemId id;
+  timeline_peek_get_item_id(&id);
+  if (uuid_is_invalid(&id) && life_harness_face_show_exact()) {
+    return;
+  }
+#endif
   timeline_peek_dismiss();
 }
 
@@ -270,10 +301,19 @@ void watchface_handle_button(ButtonId id, bool down) {
     return;
   }
   if (down) {
+#ifdef CONFIG_LIFE_HARNESS
+    // Any second key cancels voice for this press, even if released before the hold fires.
+    s_voice_candidate = (!s_buttons_pressed && prv_use_voice_key(id)) ? id : NUM_BUTTONS;
+    s_click_manager.recognizers[id].config.long_click.delay_ms =
+        (s_voice_candidate == id) ? LH_HOME_HOLD_MS : QUICK_LAUNCH_HOLD_MS;
+#endif
     s_buttons_pressed |= PBL_BIT(id);
     click_recognizer_handle_button_down(&s_click_manager.recognizers[id]);
     prv_check_combo_back_hold();
   } else {
+#ifdef CONFIG_LIFE_HARNESS
+    s_voice_candidate = NUM_BUTTONS;
+#endif
     s_buttons_pressed &= ~PBL_BIT(id);
     prv_check_combo_back_hold();
     click_recognizer_handle_button_up(&s_click_manager.recognizers[id]);
@@ -300,5 +340,10 @@ void watchface_start_low_power(void) {
 }
 
 void watchface_reset_click_manager(void) {
+#ifdef CONFIG_LIFE_HARNESS
+  s_voice_candidate = NUM_BUTTONS;
+  s_buttons_pressed = 0;
+  prv_check_combo_back_hold();
+#endif
   click_manager_reset(&s_click_manager);
 }

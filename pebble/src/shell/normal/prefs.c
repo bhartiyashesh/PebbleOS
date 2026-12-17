@@ -16,6 +16,10 @@
 #include <pebble/applib/graphics/gtypes.h>
 #include <pebble/apps/system/timeline/timeline.h>
 #include <pebble/apps/system/toggle/quiet_time.h>
+#ifdef CONFIG_LIFE_HARNESS
+#include <pebble/apps/watch/life_harness_face.h>
+#include <pebble/shell/normal/life_harness.h>
+#endif
 #include <pebble/popups/timeline/peek.h>
 #include <pebble/process_management/app_install_manager.h>
 #include <pebble/resource/language_pack.h>
@@ -274,7 +278,12 @@ static QuickLaunchPreference s_quick_launch_combo_up_down = {
 #define PREF_KEY_QUICK_LAUNCH_SETUP_OPENED "qlSetupOpened"
 static uint8_t s_quick_launch_setup_opened = 0;
 
+#ifdef CONFIG_LIFE_HARNESS
+// Saved preferences override the factory choice. Crash recovery still falls back to TicToc.
+static Uuid s_default_watchface = LIFE_HARNESS_FACE_UUID_INIT;
+#else
 static Uuid s_default_watchface = UUID_INVALID_INIT;
+#endif
 
 #define PREF_KEY_WELCOME_VERSION "welcomeVersion"
 static uint8_t s_welcome_version = 0;
@@ -1202,9 +1211,21 @@ static void prv_migrate_activity_spo2_prefs(struct pbl_settings_file *file) {
 // ------------------------------------------------------------------------------------
 static void prv_pref_set(const char *key, const void *value, size_t val_len);
 
+#ifdef CONFIG_LIFE_HARNESS
+// Local settings stay outside the phone-writable preferences table.
+#define LH_KEY_VOICE "lhVoice"
+#define LH_KEY_QUIET "lhQuiet"
+static uint8_t s_lh_voice;
+static uint8_t s_lh_quiet;
+#endif
+
 void shell_prefs_init(void) {
   // Loaded from /shellpref below; reset so a re-init reflects flash, not RAM.
   s_saver_intensity_migrated_v1 = false;
+#ifdef CONFIG_LIFE_HARNESS
+  s_lh_voice = 0;
+  s_lh_quiet = 0;
+#endif
 #ifdef CONFIG_SOC_QEMU_PEBBLE
   s_backlight_intensity = BACKLIGHT_INTENSITY_MAX; // Blinding
 #else
@@ -1237,6 +1258,11 @@ void shell_prefs_init(void) {
       }
     }
   }
+#endif
+
+#ifdef CONFIG_LIFE_HARNESS
+  pbl_settings_get(&file, LH_KEY_VOICE, sizeof(LH_KEY_VOICE), &s_lh_voice, sizeof(s_lh_voice));
+  pbl_settings_get(&file, LH_KEY_QUIET, sizeof(LH_KEY_QUIET), &s_lh_quiet, sizeof(s_lh_quiet));
 #endif
 
   // Init state for each pref from our backing store
@@ -1862,6 +1888,36 @@ void worker_preferences_set_default_worker(AppInstallId app_id) {
   app_install_get_uuid_for_install_id(app_id, &uuid);
   prv_pref_set(PREF_KEY_DEFAULT_WORKER, &uuid, sizeof(uuid));
 }
+
+#ifdef CONFIG_LIFE_HARNESS
+static void prv_store_lh_flag(const char *key, uint8_t *flag, uint8_t enabled) {
+  const PrefsTableEntry entry = {.key = key, .value_len = sizeof(enabled)};
+  if (prv_set_pref_backing(&entry, &enabled, sizeof(enabled))) {
+    *flag = enabled;
+  }
+}
+
+bool life_harness_is_default_face(void) {
+  static const Uuid face = LIFE_HARNESS_FACE_UUID_INIT;
+  return uuid_equal(&face, &s_default_watchface);
+}
+
+bool life_harness_shortcuts_enabled(void) {
+  return s_lh_voice == 1;
+}
+
+void life_harness_set_shortcuts_enabled(bool enabled) {
+  prv_store_lh_flag(LH_KEY_VOICE, &s_lh_voice, enabled);
+}
+
+bool life_harness_quiet_enabled(void) {
+  return s_lh_quiet == 1;
+}
+
+void life_harness_set_quiet_enabled(bool enabled) {
+  prv_store_lh_flag(LH_KEY_QUIET, &s_lh_quiet, enabled);
+}
+#endif
 
 bool quick_launch_is_enabled(ButtonId button) {
   switch (button) {

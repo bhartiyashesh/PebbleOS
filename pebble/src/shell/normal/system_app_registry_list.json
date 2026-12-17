@@ -34,6 +34,14 @@
       "md_fn": "kickstart_get_app_info"
     },
     {
+      "id": -195,
+      "enum": "LIFE_HARNESS_FACE",
+      "md_fn": "life_harness_face_get_app_info",
+      "ifdefs": [
+        "CONFIG_LIFE_HARNESS"
+      ]
+    },
+    {
       "id": -2,
       "enum": "LOW_POWER_FACE",
       "md_fn": "low_power_face_get_app_info"

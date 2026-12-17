@@ -107,7 +107,16 @@ static void prv_menu_draw_row(OptionMenu *option_menu, GContext *ctx, const Laye
   const char *text;
   if (row == 0) {
     /// Shown in Quick Launch Settings when no action or app is bound to the button.
-    text = pbl_i18n_get("Unassigned", data);
+    const char *label = pbl_i18n_noop("Unassigned");
+#ifdef CONFIG_LIFE_HARNESS
+    if (!data->is_tap) {
+      const char *fallback = settings_life_harness_default_hold(data->button);
+      if (fallback) {
+        label = fallback;
+      }
+    }
+#endif
+    text = pbl_i18n_get(label, data);
   } else {
     AppMenuNode *node =
         app_menu_data_source_get_node_at_index(&data->data_source, row - NUM_CUSTOM_CELLS);

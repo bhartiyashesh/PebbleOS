@@ -15,6 +15,11 @@
 #include <pebble/shell/system_app_state_machine.h>
 #include <pebble/system/panic.h>
 
+#ifdef CONFIG_LIFE_HARNESS
+#include <pebble/apps/watch/life_harness_face.h>
+#include <pebble/shell/normal/life_harness.h>
+#endif
+
 //! @file system_app_state_machine.c
 //!
 //! This file implements our app to app flow that makes up our normal shell. It defines
@@ -72,6 +77,12 @@ const PebbleProcessMd *system_app_state_machine_system_start(void) {
     return panic_app_get_app_info();
   }
 
+#ifdef CONFIG_LIFE_HARNESS
+  // Only start the built-in face here. Other user faces keep the standard launcher path.
+  if (life_harness_is_default_face()) {
+    return life_harness_face_get_app_info();
+  }
+#endif
   return launcher_menu_app_get_app_info();
 }
 

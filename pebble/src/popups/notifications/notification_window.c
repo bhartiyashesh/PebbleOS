@@ -56,6 +56,12 @@
 #include <pebble/services/timeline/timeline.h>
 #include <pebble/services/timeline/timeline_actions.h>
 #include <pebble/services/timeline/timeline_resources.h>
+
+#ifdef CONFIG_LIFE_HARNESS
+#include "life_harness_alerts.h"
+
+#include <pebble/shell/normal/life_harness.h>
+#endif
 #include <pebble/services/vibes/vibe_client.h>
 #include <pebble/services/vibes/vibe_score.h>
 #include <pebble/shell/system_theme.h>
@@ -1835,14 +1841,27 @@ static void prv_do_notification_vibe(NotificationWindowData *data, Uuid *id) {
   }
 }
 
-static bool prv_notification_is_phone_silent(Uuid *id) {
+static bool prv_skip_mobile_alert(Uuid *id, bool *quiet) {
+  const bool respect_silence = alerts_preferences_get_notification_respect_phone_silence();
+  bool filter = false;
+#ifdef CONFIG_LIFE_HARNESS
+  filter = life_harness_quiet_enabled();
+#endif
+  if (!filter && !respect_silence) {
+    return false;
+  }
   TimelineItem item = {};
   if (!notification_storage_get(id, &item)) {
     return false;
   }
   const bool is_phone_silent = item.header.silent;
+#ifdef CONFIG_LIFE_HARNESS
+  const uint32_t icon =
+      attribute_get_uint32(&item.attr_list, AttributeIdIconTiny, TIMELINE_RESOURCE_INVALID);
+  *quiet = lh_quiet_mobile_alert(filter, is_phone_silent, icon);
+#endif
   timeline_item_free_allocated_buffer(&item);
-  return is_phone_silent;
+  return respect_silence && is_phone_silent;
 }
 
 static void prv_handle_notification_added_common(Uuid *id, NotificationType type) {
@@ -1861,8 +1880,8 @@ static void prv_handle_notification_added_common(Uuid *id, NotificationType type
     return;
   }
 
-  if (type == NotificationMobile && alerts_preferences_get_notification_respect_phone_silence() &&
-      prv_notification_is_phone_silent(id)) {
+  bool quiet = false;
+  if (type == NotificationMobile && prv_skip_mobile_alert(id, &quiet)) {
     prv_log_notification_vibe("skipped: silenced on the phone", id);
     return;
   }
@@ -1905,7 +1924,7 @@ static void prv_handle_notification_added_common(Uuid *id, NotificationType type
     }
   }
 
-  if (alerts_should_vibrate_for_type(prv_alert_type_for_notification_type(type))) {
+  if (!quiet && alerts_should_vibrate_for_type(prv_alert_type_for_notification_type(type))) {
     // Check if we should delay the vibration until the animation completes
     if (alerts_preferences_get_notification_vibe_delay() && data->peek_layer) {
       // Delay vibration until peek animation finishes
@@ -1921,7 +1940,8 @@ static void prv_handle_notification_added_common(Uuid *id, NotificationType type
     }
   }
 
-  if (alerts_should_enable_backlight_for_type(prv_alert_type_for_notification_type(type))) {
+  if (!quiet &&
+      alerts_should_enable_backlight_for_type(prv_alert_type_for_notification_type(type))) {
     // Check if we should delay the backlight until the animation completes (same as vibe delay)
     if (alerts_preferences_get_notification_vibe_delay() && data->peek_layer) {
       data->pending_backlight = true;

@@ -19,6 +19,9 @@ typedef enum {
   SettingsMenuItemQuietTime,
   SettingsMenuItemTimeline,
   SettingsMenuItemQuickLaunch,
+#ifdef CONFIG_LIFE_HARNESS
+  SettingsMenuItemLifeHarness,
+#endif
   SettingsMenuItemDateTime,
   SettingsMenuItemDisplay,
   SettingsMenuItemHealth,

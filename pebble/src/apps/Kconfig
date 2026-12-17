@@ -3,6 +3,15 @@
 
 menu "Applications"
 
+config LIFE_HARNESS
+    bool "Life Harness watchface and home controls"
+    depends on SHELL_NORMAL && APP_INSTALL && (PLATFORM_FLINT || PLATFORM_EMERY)
+    select CRYPTO
+    help
+      Include a built-in fuzzy clock and optional home voice shortcuts
+      and quiet notification policy. Voice requires the matching watch
+      application, an explicit opt-in and a paired companion.
+
 rsource "demo/Kconfig"
 rsource "prf/Kconfig"
 rsource "watch/Kconfig"

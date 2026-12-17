@@ -1,117 +1,121 @@
-# Life Harness home controls
+# Life Harness 0.3 for PebbleOS
 
-This is a portable C11 policy for PRD P11, staged for the D1 firmware work.
-It has no build edge into PebbleOS. The only executable here is a host test that
-uses synthetic timestamps and button events. It cannot launch an app, open a
-microphone, make a request or change a watch setting.
+This fork adds a built-in watchface, watch settings, home button routing and an
+optional notification filter to the normal PebbleOS shell. Enable them with
+`CONFIG_LIFE_HARNESS=y`. The default upstream build leaves the option off.
 
-## Run
+The **PBZ** contains firmware and system resources for one hardware revision.
+The [PBW and paired Android companion](https://github.com/bhartiyashesh/mobileapp/tree/life-harness/life-harness)
+provide voice capture and local tasks. The phone owns the speech model, notes,
+receipts and jobs. The clock works without the phone, a microphone or a network.
 
-From the root of the fork, run `make -C life-harness test` with a C11 compiler,
-Make and `mktemp`. The test removes its temporary binary. It covers the 449/450 ms
-boundary, a late hold callback, a duplicate press and release, loss of ownership,
-modal interruption, inactive targets, overlapping buttons and uptime wrap.
+## Using the watch
 
-## Behavior
+When Fuzzy Time is the selected face, the system boots directly to it. A saved
+watchface choice takes precedence. Battery lockout, low power and panic recovery
+stay ahead of the clock. Press Middle to open the regular launcher and select
+**Watchfaces** to change the face. Health, Music, Workout and installed apps
+remain accessible.
 
-| Home button | Tap before 450 ms | Hold at least 450 ms |
-| --- | --- | --- |
-| Back | Show exact time for five seconds | Identify a song through the phone |
-| Up | Show Up next and pins | Open voice note capture |
-| Middle (Select) | Stock launcher and face picker access | Reserved for stock behavior |
-| Down | Show Doing | Open Ask |
+| From a watchface | What happens |
+| --- | --- |
+| Tap Back on Fuzzy Time | Show exact local time for five seconds, using the system's 12 or 24 hour preference. A visible Timeline peek takes priority. |
+| Tap Middle | Open the standard launcher. |
+| Tap Up or Down | Keep the current tap shortcuts. |
+| Hold Up for 450 ms | With Voice keys enabled and the hold unassigned, launch Voice Note. |
+| Hold Down for 450 ms | Under the same conditions, launch Ask. |
+| Hold Back | Keep the current shortcut, initially Quiet Time. Assign another installed app in Settings. Song recognition is not supplied. |
 
-The return values are intents. The foreground app owns all screens, the
-five-second dismissal, permissions and audio. A visible Timeline peek leaves
-Back with the system for that press. All bindings default off. In this prototype
-a button is assigned as a tap/hold pair so changing its hold threshold cannot
-silently change a different owner's tap. Show both assignments and resolve
-conflicts before accepting ownership. Select is never assigned.
+**Settings → Life Harness** has two independent options, both initially off.
+Select an option and confirm to enable it. Select an enabled option again to
+turn it off. These choices persist locally through restart. Manually assigned
+holds, including Nothing, take priority. Clearing a custom hold restores the
+Life Harness behavior while Voice keys is enabled. An explicit Quick Launch
+assignment to the PBW is a separate way to open it and can survive turning
+Voice keys off. Remove that assignment too when disabling all voice shortcuts.
 
-## What stock firmware can already do
+**Voice keys** checks the installed app UUID, executable size and SHA-256 on
+the requested hold. A missing or mismatched app opens installation help.
+The regular launcher, a tap or a button combination never constitutes a voice
+request. The app must be in the foreground and negotiate a new authorized
+session with the phone. Wait for **Recording**. Middle finishes and Back
+discards before submission. The phone must acknowledge local storage. Review
+the recording's transcript and follow-up jobs on the phone. The watch does
+not continuously sample the microphone.
 
-Source trace for the normal shell at [d36fdfe7b247](https://github.com/coredevices/PebbleOS/tree/d36fdfe7b2475aafbdc5b4f440b5a0405618cd33).
-Check the installed firmware and SDK independently before using these APIs.
+**Quiet alerts** keeps routine mobile notifications visible and skips their
+vibration and backlight requests. Calls, generic texts, Google Messages,
+calendar, reminders, warning and alarm icons keep their usual alert rules.
+The decision uses the mobile notification's tiny icon. A message app with a
+different icon may stay quiet. The filter does not read message text or decide
+which senders matter. A phone-silent item stays quiet. Existing phone silence
+and Do Not Disturb preferences can also hide alerts. If storage cannot return
+the record, normal handling applies. Native calls and alarms are unchanged.
 
-1. [launcher_handle_button](https://github.com/coredevices/PebbleOS/blob/d36fdfe7b2475aafbdc5b4f440b5a0405618cd33/pebble/src/core/event_loop.c#L338-L400)
-   handles backlight, diagnostics and app escape. It gives a focused modal
-   priority, then dispatches to the watchface outside compositor animations.
-   The [1,500 ms Back timer](https://github.com/coredevices/PebbleOS/blob/d36fdfe7b2475aafbdc5b4f440b5a0405618cd33/pebble/src/core/event_loop.c#L81-L83)
-   is armed for a normal app outside the watchface. Release cancels it.
-   [The work handler](https://github.com/coredevices/PebbleOS/blob/d36fdfe7b2475aafbdc5b4f440b5a0405618cd33/pebble/src/core/event_loop.c#L308-L336) rechecks
-   cancellation and system state before force quit. Keep this path unchanged.
-2. [watchface_handle_button](https://github.com/coredevices/PebbleOS/blob/d36fdfe7b2475aafbdc5b4f440b5a0405618cd33/pebble/src/shell/normal/watchface.c#L268-L281)
-   updates the pressed mask and routes to the click manager.
-   [The shell](https://github.com/coredevices/PebbleOS/blob/d36fdfe7b2475aafbdc5b4f440b5a0405618cd33/pebble/src/shell/normal/watchface.c#L24-L49) already receives
-   logical buttons after handedness remapping and ignores low power and closing apps.
-   [Back + Up and Up + Down](https://github.com/coredevices/PebbleOS/blob/d36fdfe7b2475aafbdc5b4f440b5a0405618cd33/pebble/src/shell/normal/watchface.c#L78-L138)
-   cancel single recognizers and use their own combo timer.
-3. [The click manager](https://github.com/coredevices/PebbleOS/blob/d36fdfe7b2475aafbdc5b4f440b5a0405618cd33/pebble/subsys/graphics/ui/click.c#L225-L284)
-   schedules one hold timer. [An expiry](https://github.com/coredevices/PebbleOS/blob/d36fdfe7b2475aafbdc5b4f440b5a0405618cd33/pebble/subsys/graphics/ui/click.c#L190-L196)
-   clears the timer. Release then selects the long-release path.
-   [Modal focus](https://github.com/coredevices/PebbleOS/blob/d36fdfe7b2475aafbdc5b4f440b5a0405618cd33/pebble/src/ui/modals/modal_manager.c#L335-L347)
-   resets watchface recognizers and ends an active system mic stream when supported.
-4. [The home configuration](https://github.com/coredevices/PebbleOS/blob/d36fdfe7b2475aafbdc5b4f440b5a0405618cd33/pebble/src/shell/normal/watchface.c#L200-L261)
-   assigns a 400 ms hold to all four buttons. [Preferences](https://github.com/coredevices/PebbleOS/blob/d36fdfe7b2475aafbdc5b4f440b5a0405618cd33/pebble/src/shell/normal/prefs.c#L229-L273)
-   include four holds, Up/Down taps and two combos. Select tap opens the launcher.
-   Back tap dismisses a Timeline peek. [timeline_peek_get_item_id](https://github.com/coredevices/PebbleOS/blob/d36fdfe7b2475aafbdc5b4f440b5a0405618cd33/pebble/src/popups/timeline/peek.c#L536-L541)
-   reports a valid ID only for a visible item.
-5. [Quick Launch](https://github.com/coredevices/PebbleOS/blob/d36fdfe7b2475aafbdc5b4f440b5a0405618cd33/pebble/src/shell/normal/watchface.c#L179-L198)
-   passes the app ID, reason, button and action. [SDK revision 102 exports](https://github.com/coredevices/PebbleOS/blob/d36fdfe7b2475aafbdc5b4f440b5a0405618cd33/pebble/tools/generate_native_sdk/exported_symbols.json#L1696-L1705)
-   `launch_button()` and `launch_get_quick_launch_action()`.
-   [The syscall](https://github.com/coredevices/PebbleOS/blob/d36fdfe7b2475aafbdc5b4f440b5a0405618cd33/pebble/src/process_management/process_manager.c#L934-L957)
-   returns a Quick Launch action only for `APP_LAUNCH_QUICK_LAUNCH`.
-   `launch_get_args()` is restricted to Timeline actions.
+## Build
 
-**First pilot.** On compatible builds, test user-assigned Quick Launch holds and
-Up/Down taps with a foreground PBW. Match reason, button and
-[HOLD or TAP](https://github.com/coredevices/PebbleOS/blob/d36fdfe7b2475aafbdc5b4f440b5a0405618cd33/pebble/include/pebble/applib/app_launch_reason.h#L39-L57).
-For an unsupported SDK, unknown pair, combo or ordinary app launch, open the
-neutral face and leave actions in the menu. The stock mapping cannot assign Back
-tap or independently set a 450 ms threshold. Verify these gaps before pursuing
-custom firmware.
+Follow the [PebbleOS toolchain instructions](../README.md) with the SDK version
+in [SDK_VERSION](../SDK_VERSION). Use the exact reviewed PBW for the companion
+and firmware. Verify its pins first. The 0.3.0 watch package SHA-256 is
+`0bb438fe743cb1b338496abf5a3adb9a234b97ee319a22da6d06c4fa357ffad6`.
 
-## Future shell adapter
+~~~sh
+python3 life-harness/pin_package.py /path/to/Life-Harness-0.3.pbw --check
+make -C life-harness test
 
-D1 still depends on C4 and device verification. No adapter is enabled here.
+pbl configure -b build/duo --board asterix -DCONFIG_LIFE_HARNESS=y -DCONFIG_RELEASE=y
+pbl bundle -b build/duo
+make -C life-harness test-alerts BUILD_DIR="$PWD/build/duo"
 
-1. Add an off-by-default option in the normal shell only. Keep existing preferences
-   intact. Verify that the installed foreground target is trusted and supports the
-   intent contract. If verification is unavailable, leave `target_verified` false.
-   A package UUID alone does not establish trust.
-2. In `watchface_handle_button`, after stock eligibility checks, translate logical
-   `ButtonId` values explicitly. Keep one zero-initialized `LhHomePress` in the
-   serialized shell loop. Run `lh_home_begin` with monotonic uptime in milliseconds
-   on the first down edge. Zero keeps the existing single-button handler. Save any
-   nonzero token with that physical press. Keep tracking raw state and stock combos.
-3. For a reserved press, use the existing recognizer's delay and callback slots.
-   Set 450 ms for that single only. Keep the shared 400 ms constant and combo
-   timer untouched. Call `lh_home_timer` at expiry and `lh_home_release` on the
-   matching release, including long release. Supply the original token and fresh
-   context each time. A release at 450 ms resolves a hold even if the timer is
-   late. No extra polling or periodic wakeups are needed. Restore the original
-   config on reset. A cancelled or completed reserved press never falls through
-   to another tap handler.
-4. Call `lh_home_cancel` and invalidate pending callbacks on a second button,
-   app switch, low power, ownership change, lost eligibility or
-   [watchface_reset_click_manager](https://github.com/coredevices/PebbleOS/blob/d36fdfe7b2475aafbdc5b4f440b5a0405618cd33/pebble/src/shell/normal/watchface.c#L302-L304).
-   Let stock combos execute. Wait for all buttons to clear before rearming.
-   A stale callback must retain its old token even if the same button is pressed again.
-5. On one nonempty intent, revalidate the target and issue one existing Quick
-   Launch event with its logical button and TAP/HOLD action. Clear the session
-   on focus loss. Keep audio and submission behind deliberate foreground controls.
-   Leave Workout, Music, app locker, third-party faces and non-home Back unchanged.
+for slot in 0 1
+do
+  pbl configure -b "build/time2-$slot" --board obelix@pvt \
+    -DCONFIG_FIRMWARE_SLOT="$slot" -DCONFIG_LIFE_HARNESS=y -DCONFIG_RELEASE=y
+  pbl bundle -b "build/time2-$slot"
+done
+~~~
 
-## Release evidence and rollback
+For a reviewed PBW change, verify its provenance and metadata first. Update
+the version guard in `pin_package.py` for a new version. Run the script with
+`--write`, review the two generated executable digests, and update the whole
+PBW digest in the companion's `PebbleStartup.kt`. Rebuild both sides. The
+two checks detect a local mismatch. They do not provide remote attestation,
+code signing or a guarantee that an installed file cannot change after a check.
 
-Host tests cover policy only. Before enabling D1, check each button on multiple
-faces and in menus, both wrist orientations, modal races, notification and mic
-interruptions, app removal, reboot, accessibility and stock escape. Verify
-signed recovery separately per supported board. Compare matched 24-hour power
-traces with stock firmware. No board, battery or recovery result is claimed.
+## Verification
 
-For this isolated change, removing `life-harness/` fully reverts the prototype.
-For a future adapter, disable the option, cancel in-flight presses and rebind
-stock handlers from unchanged preferences. If the shell cannot start, use the
-board's previously tested signed stock recovery path. Keep the foreground PBW
-and companion usable independently.
+Build `qemu_pebble/m4` and `qemu_pebble/m33` separately with the feature enabled.
+Use the [emulator](../docs/development/emulation/emulator.md) to check a fresh
+boot, a saved alternate face, Back with and without a peek, Middle, custom
+holds, option confirmation, restart, app removal, offline launch, delayed
+handshake, recording, interruption, cancellation and receipt recovery. Also
+build with the feature disabled. The host tests exercise 1,440 clock minutes,
+a generated-resource alert matrix and the earlier reference policy in
+`home.c`. The live implementation uses PebbleOS click recognizers in
+[watchface.c](../pebble/src/shell/normal/watchface.c) and shares timing constants
+with the reference. The reference's speculative Up Next, Doing and song intents
+are outside the native dispatch path.
+
+## Hardware gate and recovery
+
+This is experimental firmware. Emulator tests do not exercise the physical
+microphone, Bluetooth radio, display refresh, battery life, OTA installation
+or recovery. Use a test watch with a known working stock recovery route and an
+appropriate stock firmware image. Verify the reported hardware identifier
+before selecting a bundle. Stop if the board, update path or slot is uncertain.
+
+| Hardware identifier | Build |
+| --- | --- |
+| `asterix` (15), Pebble 2 Duo | Single normal Duo PBZ |
+| `obelix_pvt` (18), Pebble Time 2 running slot 0 | PVT slot 1 |
+| `obelix_pvt` (18), Pebble Time 2 running slot 1 | PVT slot 0 |
+| Any other identifier, including `obelix_dvt` | No matching package in this preview |
+
+Use the [bundle guide](../docs/pbl/bundle.md) and
+[slot rules](../docs/pbl/run.md). A running dual-slot watch writes the other
+slot. Recovery firmware (PRF) writes slot 0. These packages contain normal
+firmware only. Keep stock recovery intact. To disable the experience, turn
+off both options, clear any explicit voice assignment and choose another face.
+To remove the firmware changes, restore the correct stock firmware through
+its supported update route. Export needed notes before revoking phone capture,
+as revocation deletes the associated local tasks and notes.

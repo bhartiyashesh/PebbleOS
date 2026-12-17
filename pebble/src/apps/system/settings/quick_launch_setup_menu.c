@@ -12,6 +12,10 @@
 #include <pbl/kernel/assert.h>
 
 #include <pebble/applib/app.h>
+#ifdef CONFIG_LIFE_HARNESS
+#include <pebble/applib/app_launch_button.h>
+#include <pebble/applib/app_launch_reason.h>
+#endif
 #include <pebble/applib/graphics/fonts.h>
 #include <pebble/apps/system/settings/quick_launch_setup_menu.h>
 #include <pebble/ui/dialogs/dialog.h>
@@ -64,7 +68,40 @@ static void prv_push_first_use_dialog(void) {
   app_expandable_dialog_push(expandable_dialog);
 }
 
+#ifdef CONFIG_LIFE_HARNESS
+static void prv_close_voice_help(ClickRecognizerRef recognizer, void *context) {
+  expandable_dialog_pop(context);
+}
+
+static bool prv_voice_help(void) {
+  const ButtonId button = app_launch_button();
+  if (app_launch_reason() != APP_LAUNCH_QUICK_LAUNCH ||
+      app_launch_get_quick_launch_action() != APP_QUICK_LAUNCH_ACTION_HOLD ||
+      !settings_life_harness_default_hold(button) || quick_launch_is_enabled(button)) {
+    return false;
+  }
+  const void *owner = prv_voice_help;
+  const char *text = pbl_i18n_get(
+      "Install the matching Life Harness watch app from your phone, then try again.", owner);
+  ExpandableDialog *dialog = expandable_dialog_create_with_params(
+      WINDOW_NAME("Voice keys"), RESOURCE_ID_AUDIO_CASSETTE_TINY, text, system_theme_get_fg_color(),
+      system_theme_get_bg_color(), nullptr, RESOURCE_ID_ACTION_BAR_ICON_CHECK,
+      prv_close_voice_help);
+  if (dialog) {
+    expandable_dialog_set_header(dialog, pbl_i18n_get("Voice keys", owner));
+    app_expandable_dialog_push(dialog);
+  }
+  pbl_i18n_free_all(owner);
+  return dialog != nullptr;
+}
+#endif
+
 static void prv_init(void) {
+#ifdef CONFIG_LIFE_HARNESS
+  if (prv_voice_help()) {
+    return;
+  }
+#endif
   const uint32_t version = quick_launch_get_quick_launch_setup_opened();
   quick_launch_set_quick_launch_setup_opened(QuickLaunchSetupVersionCurrent);
   if (version == QuickLaunchSetupVersion_InitialVersion) {

@@ -30,6 +30,9 @@ static const SettingsModuleGetMetadata s_submodule_registry[] = {
   [SettingsMenuItemHealth] = settings_health_get_info,
   [SettingsMenuItemActivity] = settings_activity_tracker_get_info,
   [SettingsMenuItemQuickLaunch] = settings_quick_launch_get_info,
+#ifdef CONFIG_LIFE_HARNESS
+  [SettingsMenuItemLifeHarness] = settings_life_harness_get_info,
+#endif
   [SettingsMenuItemDateTime] = settings_time_get_info,
   [SettingsMenuItemDisplay] = settings_display_get_info,
   [SettingsMenuItemThemes] = settings_themes_get_info,
